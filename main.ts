@@ -31,7 +31,50 @@ function validateEntry(entry: string): number {
   return chars.length;
 }
 
+// Structural self-check against the judge brief, added after the first
+// test run: the call must carry its own falsification machinery, so a
+// future edit that softens it fails here instead of before the judge.
+// Reference levels are the traded extremes at build time (2026-12-09
+// ~08:12 UTC, CoinGecko spot $1,433.68; Finnhub day high $1,467.20,
+// day low $1,402.65; 7 Dec high $1,518.35).
+const SPOT_AT_BUILD = 1433.68;
+const TARGET = 1518.35;
+const COVER_TRIGGER = 1467.2;
+const INVALIDATION = 1402.65;
+
+function validateCall(entry: string): void {
+  const sentences = entry.split(". ").length;
+  if (sentences < 1 || sentences > 2) {
+    throw new Error(`call has ${sentences} sentences, must be 1-2`);
+  }
+  const prices = [...entry.matchAll(/\$([\d,]+\.\d{2})/g)].map((m) =>
+    Number(m[1].replace(",", "")),
+  );
+  const expected = [TARGET, COVER_TRIGGER, INVALIDATION];
+  if (JSON.stringify(prices) !== JSON.stringify(expected)) {
+    throw new Error(
+      `call prices ${JSON.stringify(prices)} != [target, trigger, invalidation] ${JSON.stringify(expected)}`,
+    );
+  }
+  // Bullish consistency: invalidation below spot, trigger and target
+  // above spot, target beyond the trigger the shorts must cover through.
+  if (!(INVALIDATION < SPOT_AT_BUILD && SPOT_AT_BUILD < COVER_TRIGGER && COVER_TRIGGER < TARGET)) {
+    throw new Error("levels are not consistent with a bullish call");
+  }
+  if (!entry.includes("13:30 UTC") || !entry.includes("core CPI")) {
+    throw new Error("catalyst must name the 13:30 UTC core CPI print");
+  }
+  const hedges = ["might", "maybe", "could", "perhaps", "if it", "either"];
+  const lower = entry.toLowerCase();
+  for (const hedge of hedges) {
+    if (lower.includes(hedge)) {
+      throw new Error(`call contains hedging word: ${hedge}`);
+    }
+  }
+}
+
 const charCount = validateEntry(ENTRY);
+validateCall(ENTRY);
 
 const outDir = process.env.MAKEFUN_OUTPUT_DIR ?? "/output";
 mkdirSync(outDir, { recursive: true });
